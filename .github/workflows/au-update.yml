@@ -1,0 +1,55 @@
+name: Chocolatey AU Update
+
+on:
+  schedule:
+    - cron: '0 15 5,10,20,25 * *'
+  workflow_dispatch:
+
+concurrency: chocolatey-au
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  # Only test installation, does not push anything to Github or Chocolatey
+  test-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: chocolatey-community/chocolatey-au-action@3.0
+        id: au
+        with:
+          package-paths: '*'
+          push: false
+          commit-changes: false
+
+      - name: Test-Install
+        env:
+          RESULTS: ${{ steps.au.outputs.results }}
+        run: |
+          Import-Module Chocolatey-AU
+          $updated = @($env:RESULTS | ConvertFrom-Json) | Where-Object Status -eq 'Updated'
+          foreach ($r in $updated) {
+            Test-Package -Install -Nu $r.NupkgPath
+            if ($LASTEXITCODE -ne 0) { throw "Test-Install failed: $($r.Package)" }
+          }
+
+  # If every test installation was successful, push package to Chocolatey
+  # and commit changes to Github
+  publish:
+    needs: test-install
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: chocolatey-community/chocolatey-au-action@3.0
+        with:
+          package-paths: '*'
+          push: true
+          api-key: ${{ secrets.CHOCO_API_KEY }}
+          commit-changes: true
+          commit-message: 'AU: package updates [skip ci]'
