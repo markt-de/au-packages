@@ -1,4 +1,4 @@
-Import-Module au
+Import-Module Chocolatey-Au
 
 $change_log_url = 'https://openvpn.net/connect-docs/windows-release-notes.html'
 $url_part1 = 'https://swupdate.openvpn.net/downloads/connect/openvpn-connect-'

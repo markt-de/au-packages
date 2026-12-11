@@ -1,4 +1,4 @@
-Import-Module au
+Import-Module Chocolatey-Au
 
 $change_log_url = 'https://github.com/OpenVoxProject/openvox/tags'
 $url_part1 = 'https://downloads.voxpupuli.org/windows/openvox'

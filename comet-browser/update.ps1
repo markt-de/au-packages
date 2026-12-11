@@ -1,4 +1,4 @@
-import-module au
+Import-Module Chocolatey-Au
 
 $url_base       = 'https://www.perplexity.ai/rest/browser/download?platform=win_x64&channel=stable&version='
 $change_log_url = 'https://www.perplexity.ai/changelog'

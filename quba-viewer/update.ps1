@@ -1,4 +1,4 @@
-Import-Module au
+Import-Module Chocolatey-Au
 
 $change_log_url = 'https://github.com/ZUGFeRD/quba-viewer/tags'
 $url_part1 = 'https://github.com/ZUGFeRD/quba-viewer/releases/download/v'
