@@ -21,7 +21,7 @@ jobs:
       - uses: chocolatey-community/chocolatey-au-action@3.0
         id: au
         with:
-          package-paths: '*'
+          package-paths: 'automatic/*'
           push: false
           commit-changes: false
 
@@ -48,7 +48,7 @@ jobs:
 
       - uses: chocolatey-community/chocolatey-au-action@3.0
         with:
-          package-paths: '*'
+          package-paths: 'automatic/*'
           push: true
           api-key: ${{ secrets.CHOCO_API_KEY }}
           commit-changes: true
