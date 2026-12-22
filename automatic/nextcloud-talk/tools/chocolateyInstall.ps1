@@ -7,8 +7,8 @@ $packageArgs = @{
   
   fileType               = 'msi'
  
-  url64                  = 'https://github.com/nextcloud-releases/talk-desktop/releases/download/v2.3.5/Nextcloud.Talk-windows-x64.msi'
-  checksum64             = '93d3577cd8eb16759c5efc55c359d35e1ebd371cf65179714ff405c2050320ac'
+  url64                  = 'https://github.com/nextcloud-releases/talk-desktop/releases/download/v2.3.7/Nextcloud.Talk-windows-x64.msi'
+  checksum64             = '5f0aed9537f3228bee9376060c5d404159efea66f7208adbb6a8fefa9fc961ca'
   checksumType64         = 'sha256'
   silentArgs             = '/quiet /norestart INSTALLLEVEL=1'
   validExitCodes         = @(0)
