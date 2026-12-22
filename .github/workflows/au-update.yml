@@ -12,44 +12,102 @@ defaults:
     shell: pwsh
 
 jobs:
-  # Only test installation, does not push anything to Github or Chocolatey
-  test-install:
+  # Find package updates – no push, no commit
+  check:
     runs-on: windows-latest
+    outputs:
+      packages: ${{ steps.filter.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: chocolatey-community/chocolatey-au-action@3.0
+        id: au
+        continue-on-error: true   # Update errors of one package should not block the other packages
+        with:
+          package-paths: 'automatic/*'
+          push: false
+          commit-changes: false
+
+      - name: Updated packages as JSON array
+        id: filter
+        env:
+          RESULTS: ${{ steps.au.outputs.results }}
+        run: |
+          $pkgs = @($env:RESULTS | ConvertFrom-Json) |
+            Where-Object Status -eq 'Updated' |
+            ForEach-Object { Split-Path $_.Package -Leaf }
+          "packages=$(ConvertTo-Json -InputObject @($pkgs) -Compress)" >> $env:GITHUB_OUTPUT
+
+  # One Test-Install per package
+  test-install:
+    needs: check
+    if: needs.check.outputs.packages != '[]'
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.check.outputs.packages) }}
+    name: test-install (${{ matrix.package }})
     steps:
       - uses: actions/checkout@v7
 
       - uses: chocolatey-community/chocolatey-au-action@3.0
         id: au
         with:
-          package-paths: 'automatic/*'
+          package-paths: automatic/${{ matrix.package }}
           push: false
           commit-changes: false
 
+      # Manual test installation -> throw an error if package fails
       - name: Test-Install
         env:
           RESULTS: ${{ steps.au.outputs.results }}
         run: |
           Import-Module Chocolatey-AU
-          $updated = @($env:RESULTS | ConvertFrom-Json) | Where-Object Status -eq 'Updated'
-          foreach ($r in $updated) {
-            Test-Package -Install -Nu $r.NupkgPath
-            if ($LASTEXITCODE -ne 0) { throw "Test-Install failed: $($r.Package)" }
-          }
+          $r = @($env:RESULTS | ConvertFrom-Json) | Where-Object Status -eq 'Updated' | Select-Object -First 1
+          if (-not $r.NupkgPath) { throw "No nupkg found for ${{ matrix.package }}" }
+          Test-Package -Install -Nu $r.NupkgPath
+          if ($LASTEXITCODE -ne 0) { throw "Test-Install failed: ${{ matrix.package }}" }
 
-  # If every test installation was successful, push package to Chocolatey
-  # and commit changes to Github
+      # Mark successfully tested packages
+      - name: Mark package as tested
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-${{ matrix.package }}
+          path: automatic/${{ matrix.package }}/${{ matrix.package }}.nuspec
+          retention-days: 1
+
+  # Only push and commit packages with successful test installations 
   publish:
-    needs: test-install
+    needs: [check, test-install]
+    if: ${{ !cancelled() && needs.check.outputs.packages != '[]' }}
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
 
-      - uses: chocolatey-community/chocolatey-au-action@3.0
+      - name: Download tested markers
+        uses: actions/download-artifact@v8
+        continue-on-error: true   # If no test was successful
         with:
-          package-paths: 'automatic/*'
+          pattern: tested-*
+          path: ${{ runner.temp }}/tested
+          merge-multiple: true
+
+      - name: Build package-paths
+        id: tested
+        run: |
+          $paths = Get-ChildItem "${{ runner.temp }}/tested" -Filter *.nuspec -ErrorAction SilentlyContinue |
+            ForEach-Object { "automatic/$($_.BaseName)" }
+          "paths=$($paths -join ',')" >> $env:GITHUB_OUTPUT
+
+      - uses: chocolatey-community/chocolatey-au-action@3.0
+        if: steps.tested.outputs.paths != ''
+        with:
+          package-paths: ${{ steps.tested.outputs.paths }}
           push: true
           api-key: ${{ secrets.CHOCO_API_KEY }}
           commit-changes: true
           commit-message: 'AU: package updates [skip ci]'
+
