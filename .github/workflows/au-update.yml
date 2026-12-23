@@ -11,6 +11,12 @@ defaults:
   run:
     shell: pwsh
 
+env:
+  # Package roots
+  AU_PACKAGE_PATTERNS: |
+    automatic/*
+    automatic-older-versions/*
+
 jobs:
   # Find package updates – no push, no commit
   check:
@@ -24,10 +30,12 @@ jobs:
         id: au
         continue-on-error: true   # Update errors of one package should not block the other packages
         with:
-          package-paths: 'automatic/*'
+          package-paths: ${{ env.AU_PACKAGE_PATTERNS }}
           push: false
           commit-changes: false
 
+      # Use relative paths to avoid collisions
+      # if the same package is also in automatic-older-versions
       - name: Updated packages as JSON array
         id: filter
         env:
@@ -35,10 +43,10 @@ jobs:
         run: |
           $pkgs = @($env:RESULTS | ConvertFrom-Json) |
             Where-Object Status -eq 'Updated' |
-            ForEach-Object { Split-Path $_.Package -Leaf }
+            ForEach-Object { [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $_.Package) -replace '\\', '/' }
           "packages=$(ConvertTo-Json -InputObject @($pkgs) -Compress)" >> $env:GITHUB_OUTPUT
 
-  # One Test-Install per package
+  # One Test-Install per package directory
   test-install:
     needs: check
     if: needs.check.outputs.packages != '[]'
@@ -52,16 +60,16 @@ jobs:
       # Only checkout package to install
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: automatic/${{ matrix.package }}
+          sparse-checkout: ${{ matrix.package }}
 
       - uses: chocolatey-community/chocolatey-au-action@3.0
         id: au
         with:
-          package-paths: 'automatic/*'
+          package-paths: ${{ env.AU_PACKAGE_PATTERNS }}
           push: false
           commit-changes: false
 
-    # Manual test installation -> throw an error if package fails
+      # Manual test installation -> throw an error if package installation fails
       - name: Test-Install
         env:
           RESULTS: ${{ steps.au.outputs.results }}
@@ -72,12 +80,22 @@ jobs:
           Test-Package -Install -Nu $r.NupkgPath
           if ($LASTEXITCODE -ne 0) { throw "Test-Install failed: ${{ matrix.package }}" }
 
-      # Mark successfully tested packages
+      # Marker file contains the relative package path
+      - name: Create tested marker
+        id: marker
+        run: |
+          $safe = '${{ matrix.package }}' -replace '[\\/]', '__'
+          $dir  = Join-Path $env:RUNNER_TEMP 'marker'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Set-Content -Path (Join-Path $dir "$safe.txt") -Value '${{ matrix.package }}' -NoNewline
+          "safe=$safe" >> $env:GITHUB_OUTPUT
+          "dir=$dir"   >> $env:GITHUB_OUTPUT
+
       - name: Mark package as tested
         uses: actions/upload-artifact@v7
         with:
-          name: tested-${{ matrix.package }}
-          path: automatic/${{ matrix.package }}/${{ matrix.package }}.nuspec
+          name: tested-${{ steps.marker.outputs.safe }}
+          path: ${{ steps.marker.outputs.dir }}/${{ steps.marker.outputs.safe }}.txt
           retention-days: 1
 
   # Only push and commit packages with successful test installations
@@ -99,11 +117,11 @@ jobs:
       - name: Build sparse-checkout list
         id: tested
         run: |
-          $paths = @(Get-ChildItem "${{ runner.temp }}/tested" -Filter *.nuspec -ErrorAction SilentlyContinue |
-            ForEach-Object { "automatic/$($_.BaseName)" })
+          $paths = @(Get-ChildItem "${{ runner.temp }}/tested" -Filter *.txt -ErrorAction SilentlyContinue |
+            ForEach-Object { (Get-Content $_.FullName -Raw).Trim() })
           @('paths<<EOF') + $paths + @('EOF') | Add-Content $env:GITHUB_OUTPUT
 
-      # Only checkout packages with where successfully test installed in prior job
+      # Only checkout packages which were successfully test installed in prior job
       - uses: actions/checkout@v7
         if: steps.tested.outputs.paths != ''
         with:
@@ -112,7 +130,7 @@ jobs:
       - uses: chocolatey-community/chocolatey-au-action@3.0
         if: steps.tested.outputs.paths != ''
         with:
-          package-paths: 'automatic/*'
+          package-paths: ${{ env.AU_PACKAGE_PATTERNS }}
           push: true
           api-key: ${{ secrets.CHOCO_API_KEY }}
           commit-changes: true
