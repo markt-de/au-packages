@@ -2,7 +2,7 @@ name: Chocolatey AU Update
 
 on:
   schedule:
-    - cron: '0 12,15 5,10,14,20,25 * *'
+    - cron: '0 15 5,10,15,25 * *'
   workflow_dispatch:
 
 concurrency: chocolatey-au
