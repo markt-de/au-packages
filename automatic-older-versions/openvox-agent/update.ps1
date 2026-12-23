@@ -11,7 +11,7 @@ function global:au_BeforeUpdate() {
   }
 function global:au_GetLatest {
     $download_page = Invoke-WebRequest -UseBasicParsing -Uri $change_log_url
-    $regex_version = '>8}\.\d{1,2}\.\d{1,2}<'
+    $regex_version = '>8\.\d{1,2}\.\d{1,2}<'
     $versions = ([regex]$regex_version).Matches($download_page.Content)
     $most_recent_version = [String]$versions[0]
     $version = $most_recent_version.split()[0].Replace("<", "").Replace(">", "")
